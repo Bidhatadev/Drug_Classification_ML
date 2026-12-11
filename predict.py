@@ -1,38 +1,37 @@
 
-import joblib
 import pandas as pd
+import joblib
 
+model = joblib.load("models/drug_model.pkl")
 
-def predict_drug():
+print("\nDrug Classification Prediction")
 
-    model = joblib.load("models/drug_model.pkl")
+age = int(input("Enter Age: "))
+sex = input("Enter Sex (M/F): ").upper()
+bp = input("Enter BP (LOW/NORMAL/HIGH): ").upper()
+cholesterol = input("Enter Cholesterol (NORMAL/HIGH): ").upper()
+na_to_k = float(input("Enter Na_to_K ratio: "))
 
-    print("\nDrug Classification Prediction\n")
+patient = pd.DataFrame([{
+    "Age": age,
+    "Sex": sex,
+    "BP": bp,
+    "Cholesterol": cholesterol,
+    "Na_to_K": na_to_k
+}])
 
-    age = int(input("Enter Age: "))
+prediction = model.predict(patient)
+probabilities = model.predict_proba(patient)[0]
 
-    sex = input("Enter Sex (M/F): ").upper()
+predicted_drug = prediction[0]
+predicted_index = list(model.classes_).index(predicted_drug)
+confidence = probabilities[predicted_index]
 
-    bp = input("Enter BP (LOW/NORMAL/HIGH): ").upper()
+print("\nPREDICTION RESULT")
+print("Predicted Drug Category:", predicted_drug)
+print(f"Model Probability: {confidence * 100:.2f}%")
 
-    cholesterol = input(
-        "Enter Cholesterol (NORMAL/HIGH): "
-    ).upper()
+print("\nPROBABILITY FOR EACH CATEGORY")
 
-    na_to_k = float(input("Enter Na_to_K ratio: "))
-
-    patient = pd.DataFrame([{
-        "Age": age,
-        "Sex": sex,
-        "BP": bp,
-        "Cholesterol": cholesterol,
-        "Na_to_K": na_to_k
-    }])
-
-    prediction = model.predict(patient)
-
-    print("\nPredicted Drug Category:", prediction[0])
-
-
-if __name__ == "__main__":
-    predict_drug()
+for drug, probability in zip(model.classes_, probabilities):
+    print(f"{drug}: {probability * 100:.2f}%")
