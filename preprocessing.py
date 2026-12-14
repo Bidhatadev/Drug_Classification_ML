@@ -1,12 +1,11 @@
+
 def prepare_data(data):
 
     X = data.drop("Drug", axis=1)
     y = data["Drug"]
 
-    print("\nINPUT FEATURES:")
-    print(X.head())
-
-    print("\nTARGET:")
-    print(y.head())
+    print("\nDATA PREPROCESSING COMPLETED")
+    print("Features:", list(X.columns))
+    print("Target: Drug")
 
     return X, y

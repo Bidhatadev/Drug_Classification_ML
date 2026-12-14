@@ -1,79 +1,124 @@
 
 import os
+import pandas as pd
 import joblib
 
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+
+
+def create_preprocessor():
+
+    numeric_features = ["Age", "Na_to_K"]
+    categorical_features = ["Sex", "BP", "Cholesterol"]
+
+    return ColumnTransformer([
+        ("num", "passthrough", numeric_features),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features)
+    ])
 
 
 def train_model(X_train, X_val, y_train, y_val):
 
-    numerical_features = ["Age", "Na_to_K"]
-
-    categorical_features = [
-        "Sex",
-        "BP",
-        "Cholesterol"
-    ]
-
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", "passthrough", numerical_features),
-            ("cat", OneHotEncoder(handle_unknown="ignore"),
-             categorical_features)
-        ]
+    cv_strategy = StratifiedKFold(
+        n_splits=5,
+        shuffle=True,
+        random_state=42
     )
 
-    best_accuracy = -1
-    best_depth = None
+    models = {}
 
-    print("\nMODEL TRAINING AND VALIDATION")
+    decision_tree = Pipeline([
+        ("preprocessor", create_preprocessor()),
+        ("classifier", DecisionTreeClassifier(random_state=42))
+    ])
 
-    for depth in [3, 5, 7, None]:
+    decision_tree_params = {
+        "classifier__criterion": ["gini", "entropy"],
+        "classifier__max_depth": [3, 4, 5, 6, 7, None],
+        "classifier__min_samples_split": [2, 5, 10],
+        "classifier__min_samples_leaf": [1, 2, 4]
+    }
 
-        model = Pipeline([
-            ("preprocessor", preprocessor),
-            ("classifier", DecisionTreeClassifier(
-                max_depth=depth,
-                random_state=42
-            ))
-        ])
+    print("\nDECISION TREE HYPERPARAMETER TUNING")
+    print("Testing 108 combinations...")
 
-        model.fit(X_train, y_train)
+    dt_search = GridSearchCV(
+        decision_tree,
+        decision_tree_params,
+        cv=cv_strategy,
+        scoring="accuracy",
+        n_jobs=-1
+    )
 
-        accuracy = model.score(X_val, y_val)
+    dt_search.fit(X_train, y_train)
 
-        print(f"Depth: {depth}, Validation Accuracy: {accuracy:.4f}")
+    print("\nBEST DECISION TREE PARAMETERS")
+    print(dt_search.best_params_)
+    print(f"Cross-Validation Accuracy: {dt_search.best_score_ * 100:.2f}%")
 
-        if accuracy > best_accuracy:
-            best_accuracy = accuracy
-            best_depth = depth
-
-    print("\nBEST MAX DEPTH:", best_depth)
-    print("BEST VALIDATION ACCURACY:", best_accuracy)
-
-    # Retrain selected model using training + validation data
-    import pandas as pd
-
-    X_train_val = pd.concat([X_train, X_val])
-    y_train_val = pd.concat([y_train, y_val])
-
-    final_model = Pipeline([
-        ("preprocessor", preprocessor),
-        ("classifier", DecisionTreeClassifier(
-            max_depth=best_depth,
-            random_state=42
+    random_forest = Pipeline([
+        ("preprocessor", create_preprocessor()),
+        ("classifier", RandomForestClassifier(
+            random_state=42,
+            n_jobs=1
         ))
     ])
 
-    final_model.fit(X_train_val, y_train_val)
+    rf_params = {
+        "classifier__n_estimators": [100, 200],
+        "classifier__max_depth": [None, 5, 10],
+        "classifier__min_samples_split": [2, 5],
+        "classifier__min_samples_leaf": [1, 2]
+    }
+
+    print("\nRANDOM FOREST HYPERPARAMETER TUNING")
+    print("Testing 24 combinations...")
+
+    rf_search = GridSearchCV(
+        random_forest,
+        rf_params,
+        cv=cv_strategy,
+        scoring="accuracy",
+        n_jobs=-1
+    )
+
+    rf_search.fit(X_train, y_train)
+
+    print("\nBEST RANDOM FOREST PARAMETERS")
+    print(rf_search.best_params_)
+    print(f"Cross-Validation Accuracy: {rf_search.best_score_ * 100:.2f}%")
+
+    models["Decision Tree"] = dt_search.best_estimator_
+    models["Random Forest"] = rf_search.best_estimator_
+
+    X_combined = pd.concat([X_train, X_val])
+    y_combined = pd.concat([y_train, y_val])
 
     os.makedirs("models", exist_ok=True)
 
-    joblib.dump(final_model, "models/drug_model.pkl")
+    for name, model in models.items():
 
-    print("\nFINAL MODEL SAVED SUCCESSFULLY")
+        train_accuracy = model.score(X_train, y_train)
+        validation_accuracy = model.score(X_val, y_val)
 
-    return final_model
+        print(f"\n{name} PERFORMANCE")
+        print(f"Training Accuracy:   {train_accuracy * 100:.2f}%")
+        print(f"Validation Accuracy: {validation_accuracy * 100:.2f}%")
+
+        model.fit(X_combined, y_combined)
+
+        filename = name.lower().replace(" ", "_")
+
+        joblib.dump(model, f"models/{filename}_model.pkl")
+
+        if name == "Decision Tree":
+            joblib.dump(model, "models/drug_model.pkl")
+
+        print(f"{name} model saved successfully.")
+
+    return models, X_combined, y_combined
