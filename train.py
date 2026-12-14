@@ -1,5 +1,6 @@
 
 import os
+import time
 import pandas as pd
 import joblib
 
@@ -9,6 +10,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.metrics import accuracy_score
 
 
 def create_preprocessor():
@@ -31,6 +33,7 @@ def train_model(X_train, X_val, y_train, y_val):
     )
 
     models = {}
+    comparison = {}
 
     decision_tree = Pipeline([
         ("preprocessor", create_preprocessor()),
@@ -45,7 +48,6 @@ def train_model(X_train, X_val, y_train, y_val):
     }
 
     print("\nDECISION TREE HYPERPARAMETER TUNING")
-    print("Testing 108 combinations...")
 
     dt_search = GridSearchCV(
         decision_tree,
@@ -55,11 +57,17 @@ def train_model(X_train, X_val, y_train, y_val):
         n_jobs=-1
     )
 
+    start_time = time.perf_counter()
     dt_search.fit(X_train, y_train)
+    dt_time = time.perf_counter() - start_time
+
+    dt_model = dt_search.best_estimator_
+    dt_predictions = dt_model.predict(X_val)
+
+    dt_validation_accuracy = accuracy_score(y_val, dt_predictions)
 
     print("\nBEST DECISION TREE PARAMETERS")
     print(dt_search.best_params_)
-    print(f"Cross-Validation Accuracy: {dt_search.best_score_ * 100:.2f}%")
 
     random_forest = Pipeline([
         ("preprocessor", create_preprocessor()),
@@ -77,7 +85,6 @@ def train_model(X_train, X_val, y_train, y_val):
     }
 
     print("\nRANDOM FOREST HYPERPARAMETER TUNING")
-    print("Testing 24 combinations...")
 
     rf_search = GridSearchCV(
         random_forest,
@@ -87,28 +94,51 @@ def train_model(X_train, X_val, y_train, y_val):
         n_jobs=-1
     )
 
+    start_time = time.perf_counter()
     rf_search.fit(X_train, y_train)
+    rf_time = time.perf_counter() - start_time
+
+    rf_model = rf_search.best_estimator_
+    rf_predictions = rf_model.predict(X_val)
+
+    rf_validation_accuracy = accuracy_score(y_val, rf_predictions)
 
     print("\nBEST RANDOM FOREST PARAMETERS")
     print(rf_search.best_params_)
-    print(f"Cross-Validation Accuracy: {rf_search.best_score_ * 100:.2f}%")
 
-    models["Decision Tree"] = dt_search.best_estimator_
-    models["Random Forest"] = rf_search.best_estimator_
+    agreement = accuracy_score(dt_predictions, rf_predictions)
+
+    comparison["Decision Tree"] = {
+        "Cross-Validation Accuracy": dt_search.best_score_ * 100,
+        "Validation Accuracy": dt_validation_accuracy * 100,
+        "Training Time (seconds)": dt_time
+    }
+
+    comparison["Random Forest"] = {
+        "Cross-Validation Accuracy": rf_search.best_score_ * 100,
+        "Validation Accuracy": rf_validation_accuracy * 100,
+        "Training Time (seconds)": rf_time
+    }
+
+    print("\nALGORITHM COMPARISON")
+
+    comparison_df = pd.DataFrame(comparison).T
+
+    print(comparison_df.round(2).to_string())
+
+    print("\nPREDICTION AGREEMENT")
+    print(f"Agreement: {agreement * 100:.2f}%")
+    print(f"Disagreement: {(1 - agreement) * 100:.2f}%")
 
     X_combined = pd.concat([X_train, X_val])
     y_combined = pd.concat([y_train, y_val])
 
+    models["Decision Tree"] = dt_model
+    models["Random Forest"] = rf_model
+
     os.makedirs("models", exist_ok=True)
 
     for name, model in models.items():
-
-        train_accuracy = model.score(X_train, y_train)
-        validation_accuracy = model.score(X_val, y_val)
-
-        print(f"\n{name} PERFORMANCE")
-        print(f"Training Accuracy:   {train_accuracy * 100:.2f}%")
-        print(f"Validation Accuracy: {validation_accuracy * 100:.2f}%")
 
         model.fit(X_combined, y_combined)
 
@@ -119,6 +149,6 @@ def train_model(X_train, X_val, y_train, y_val):
         if name == "Decision Tree":
             joblib.dump(model, "models/drug_model.pkl")
 
-        print(f"{name} model saved successfully.")
+        print(f"\n{name} model saved successfully.")
 
     return models, X_combined, y_combined
